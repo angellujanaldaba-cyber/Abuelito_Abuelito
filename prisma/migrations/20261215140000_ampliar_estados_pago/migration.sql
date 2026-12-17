@@ -1,0 +1,8 @@
+-- Expand internal payment states to mirror Mercado Pago Orders lifecycle.
+ALTER TYPE "EstadoPago" ADD VALUE 'PROCESANDO';
+ALTER TYPE "EstadoPago" ADD VALUE 'REQUIERE_ACCION';
+ALTER TYPE "EstadoPago" ADD VALUE 'RECHAZADO';
+ALTER TYPE "EstadoPago" ADD VALUE 'CANCELADO';
+ALTER TYPE "EstadoPago" ADD VALUE 'REEMBOLSO_PARCIAL';
+ALTER TYPE "EstadoPago" ADD VALUE 'REEMBOLSADO';
+ALTER TYPE "EstadoPago" ADD VALUE 'CONTRACARGO';

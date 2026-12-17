@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <title>Galleta Abuelito con chispas de chocolate</title>
+  <defs>
+    <radialGradient id="masa" cx=".42" cy=".4" r=".6">
+      <stop stop-color="#ffe0a0"/><stop offset=".78" stop-color="#edb05f"/><stop offset="1" stop-color="#be692c"/>
+    </radialGradient>
+    <pattern id="tela" width="64" height="64" patternUnits="userSpaceOnUse" patternTransform="rotate(25)">
+      <rect width="64" height="64" fill="#fff7eb"/>
+      <path d="M16 0v64M0 16h64" stroke="#c06953" stroke-width="32" opacity=".16"/>
+    </pattern>
+    <g id="chispas">
+      <path fill="#49281e" d="M-12 3Q-10-6 3-13Q18 0 11 9Q-4 18-12 3"/>
+      <path fill="#85513a" d="M-9 2Q-4-8 3-9L0-3Z"/>
+    </g>
+  </defs>
+  <rect width="800" height="500" fill="url(#tela)"/>
+  <circle cx="409" cy="265" r="220" fill="#703820" opacity=".17"/>
+  <circle cx="400" cy="250" r="220" fill="#fffdf5"/>
+  <circle cx="400" cy="250" r="194" fill="#f5eddb" stroke="#92aaa1" stroke-width="4"/>
+  <g transform="translate(400 250)">
+    <circle cy="8" r="161" fill="#924420"/>
+    <circle r="161" fill="url(#masa)"/>
+    <circle r="143" fill="none" stroke="#d98d44" stroke-width="6" stroke-dasharray="3 19 5 12" stroke-linecap="round"/>
+    <use href="#chispas" transform="translate(-95 -74) rotate(0) scale(1.1)"/>
+    <use href="#chispas" transform="translate(-37 -114) rotate(71) scale(0.86)"/>
+    <use href="#chispas" transform="translate(31 -99) rotate(142) scale(1.25)"/>
+    <use href="#chispas" transform="translate(85 -67) rotate(213) scale(1.1)"/>
+    <use href="#chispas" transform="translate(-107 -11) rotate(284) scale(0.86)"/>
+    <use href="#chispas" transform="translate(-49 -44) rotate(355) scale(1.25)"/>
+    <use href="#chispas" transform="translate(10 -36) rotate(426) scale(1.1)"/>
+    <use href="#chispas" transform="translate(59 4) rotate(497) scale(0.86)"/>
+    <use href="#chispas" transform="translate(120 -5) rotate(568) scale(1.25)"/>
+    <use href="#chispas" transform="translate(-73 42) rotate(639) scale(1.1)"/>
+    <use href="#chispas" transform="translate(-15 21) rotate(710) scale(0.86)"/>
+    <use href="#chispas" transform="translate(16 78) rotate(781) scale(1.25)"/>
+    <use href="#chispas" transform="translate(93 64) rotate(852) scale(1.1)"/>
+    <use href="#chispas" transform="translate(-51 106) rotate(923) scale(0.86)"/>
+    <use href="#chispas" transform="translate(47 115) rotate(994) scale(1.25)"/>
+  </g>
+</svg>

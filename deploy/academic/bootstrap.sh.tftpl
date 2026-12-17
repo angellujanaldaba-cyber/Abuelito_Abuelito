@@ -1,0 +1,118 @@
+#!/bin/bash
+set -euo pipefail
+exec > >(tee -a /var/log/abuelito-bootstrap.log | logger -t abuelito-bootstrap -s 2>/dev/console) 2>&1
+
+dnf install -y docker jq awscli-2 amazon-ssm-agent
+systemctl enable --now docker
+systemctl enable --now amazon-ssm-agent
+install -d -m 0750 /opt/abuelito /etc/abuelito
+install -d -m 0755 /etc/caddy
+docker volume create abuelito-caddy-data >/dev/null
+
+cat > /etc/caddy/Caddyfile <<'CADDY'
+${app_domain} {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:3000
+}
+CADDY
+
+cat > /usr/local/bin/abuelito-deploy <<'DEPLOY'
+#!/bin/bash
+set -euo pipefail
+WEB_IMAGE="$${1:?Pasa la imagen web por digest}"
+MIGRATOR_IMAGE="$${2:?Pasa la imagen migrator por digest}"
+EXPECTED_REPOSITORY="${ecr_repository_url}"
+REGION="${aws_region}"
+
+for image in "$WEB_IMAGE" "$MIGRATOR_IMAGE"; do
+  case "$image" in
+    "$EXPECTED_REPOSITORY"@sha256:*) ;;
+    *) echo "Imagen no valida; se esperaba el repositorio configurado y un digest sha256." >&2; exit 2 ;;
+  esac
+  digest="$${image##*@sha256:}"
+  [[ "$digest" =~ ^[a-f0-9]{64}$ ]] || { echo "Digest invalido." >&2; exit 2; }
+done
+
+aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$EXPECTED_REPOSITORY"
+docker pull "$MIGRATOR_IMAGE"
+docker run --rm --network host --env-file /etc/abuelito/runtime.env "$MIGRATOR_IMAGE"
+docker pull "$WEB_IMAGE"
+docker rm -f abuelito-web >/dev/null 2>&1 || true
+docker run -d --name abuelito-web --restart unless-stopped \
+  --publish 127.0.0.1:3000:3000 --env-file /etc/abuelito/runtime.env \
+  --env NODE_ENV=production --env PORT=3000 --env HOSTNAME=0.0.0.0 "$WEB_IMAGE"
+
+for attempt in $(seq 1 30); do
+  if curl --fail --silent http://127.0.0.1:3000/api/health >/dev/null; then
+    echo "Despliegue listo: $WEB_IMAGE"
+    exit 0
+  fi
+  sleep 5
+done
+docker logs --tail 80 abuelito-web >&2 || true
+echo "La app no respondio en /api/health." >&2
+exit 1
+DEPLOY
+chmod 0750 /usr/local/bin/abuelito-deploy
+
+cat > /etc/systemd/system/abuelito-caddy.service <<'UNIT'
+[Unit]
+Description=Caddy reverse proxy with automatic HTTPS for Abuelito
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-/usr/bin/docker rm -f abuelito-caddy
+ExecStart=/usr/bin/docker run -d --name abuelito-caddy --restart unless-stopped --network host -v /etc/caddy/Caddyfile:/etc/caddy/Caddyfile:ro -v abuelito-caddy-data:/data caddy:2
+ExecStop=/usr/bin/docker stop abuelito-caddy
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now abuelito-caddy.service
+
+MASTER_SECRET_ARN="${database_master_arn}"
+APP_SECRET_ARN="${database_app_arn}"
+DB_HOST="${database_host}"
+DB_NAME="${database_name}"
+REGION="${aws_region}"
+
+for attempt in $(seq 1 90); do
+  if aws rds describe-db-instances --region "$REGION" --db-instance-identifier abuelito-academic-db --query 'DBInstances[0].DBInstanceStatus' --output text 2>/dev/null | grep -q available; then
+    break
+  fi
+  sleep 10
+done
+
+aws secretsmanager get-secret-value --region "$REGION" --secret-id "$MASTER_SECRET_ARN" --query SecretString --output text > /dev/shm/abuelito-master-secret.json
+MASTER_USER="$(jq -r .username /dev/shm/abuelito-master-secret.json)"
+MASTER_PASSWORD="$(jq -r .password /dev/shm/abuelito-master-secret.json)"
+
+if aws secretsmanager get-secret-value --region "$REGION" --secret-id "$APP_SECRET_ARN" --query SecretString --output text > /dev/shm/abuelito-app-secret.json 2>/dev/null; then
+  APP_PASSWORD="$(jq -r .password /dev/shm/abuelito-app-secret.json)"
+else
+  APP_PASSWORD="$(openssl rand -hex 32)"
+  printf '%s' "$APP_PASSWORD" | jq -Rs '{username:"abuelito_app",password:.}' > /dev/shm/abuelito-app-secret.json
+  aws secretsmanager put-secret-value --region "$REGION" --secret-id "$APP_SECRET_ARN" --secret-string file:///dev/shm/abuelito-app-secret.json >/dev/null
+fi
+
+docker run --rm -i --network host -e PGPASSWORD="$MASTER_PASSWORD" postgres:16-alpine \
+  psql "host=$DB_HOST port=5432 dbname=$DB_NAME user=$MASTER_USER sslmode=require" \
+  -v app_password="$APP_PASSWORD" -v ON_ERROR_STOP=1 <<'SQL'
+SELECT format('CREATE ROLE abuelito_app LOGIN PASSWORD %L', :'app_password')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'abuelito_app')\gexec
+SELECT format('ALTER ROLE abuelito_app LOGIN PASSWORD %L', :'app_password')\gexec
+GRANT CONNECT ON DATABASE abuelito TO abuelito_app;
+GRANT USAGE, CREATE ON SCHEMA public TO abuelito_app;
+SQL
+
+printf 'DATABASE_URL=postgresql://abuelito_app:%s@%s:5432/%s?schema=public&sslmode=require\n' \
+  "$APP_PASSWORD" "$DB_HOST" "$DB_NAME" > /etc/abuelito/runtime.env
+chmod 0600 /etc/abuelito/runtime.env
+rm -f /dev/shm/abuelito-master-secret.json /dev/shm/abuelito-app-secret.json
+unset MASTER_PASSWORD APP_PASSWORD
+echo "Bootstrap terminado. Esperando la primera imagen publicada en ECR."

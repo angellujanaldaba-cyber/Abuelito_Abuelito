@@ -64,4 +64,12 @@ export const productos: Producto[] = [
     categoria: "Infantiles",
     imagenUrl: "https://images.pexels.com/photos/2915288/pexels-photo-2915288.jpeg",
   },
+  {
+    id: 7,
+    nombre: "Galleta Abuelito con chispas de chocolate",
+    descripcion: "Galleta individual de vainilla con chispas de chocolate.",
+    precio: 10,
+    categoria: "Clásicos",
+    imagenUrl: "/galleta-abuelito.svg",
+  },
 ];

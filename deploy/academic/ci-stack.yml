@@ -1,0 +1,125 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Acceso permanente para GitHub Actions de Abuelito academico
+Resources:
+  Limit:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: abuelito-academic-limit
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: ['ssm:UpdateInstanceInformation', 'ssm:ListInstanceAssociations', 'ssm:DescribeAssociation', 'ssm:UpdateInstanceAssociationStatus', 'ssm:ListAssociations', 'ssm:GetDocument', 'ssm:DescribeDocument', 'ssm:PutInventory', 'ssm:PutComplianceItems', 'ssmmessages:CreateControlChannel', 'ssmmessages:OpenControlChannel', 'ssmmessages:CreateDataChannel', 'ssmmessages:OpenDataChannel', 'ec2messages:GetMessages', 'ec2messages:SendReply', 'ec2messages:AcknowledgeMessage', 'ec2messages:DeleteMessage', 'ec2messages:FailMessage', 'ec2messages:GetEndpoint', 'rds:DescribeDBInstances', 'ecr:GetAuthorizationToken']
+            Resource: '*'
+          - Effect: Allow
+            Action: ['ecr:BatchCheckLayerAvailability', 'ecr:GetDownloadUrlForLayer', 'ecr:BatchGetImage']
+            Resource: arn:aws:ecr:us-east-1:455982475279:repository/abuelito-academic-web
+          - Effect: Allow
+            Action: ['secretsmanager:GetSecretValue', 'secretsmanager:DescribeSecret']
+            Resource:
+              - arn:aws:secretsmanager:us-east-1:455982475279:secret:abuelito/academic/*
+              - arn:aws:secretsmanager:us-east-1:455982475279:secret:rds!db-*
+          - Effect: Allow
+            Action: secretsmanager:PutSecretValue
+            Resource: arn:aws:secretsmanager:us-east-1:455982475279:secret:abuelito/academic/database-??????
+  Pipeline:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: abuelito-academic-ci
+      MaxSessionDuration: 7200
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: arn:aws:iam::455982475279:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:angellujanaldaba-cyber/Abuelito_Abuelito:environment:academic
+      Policies:
+        - PolicyName: academic
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: arn:aws:s3:::abuelito-eks-tfstate-455982475279-us-east-1
+              - Effect: Allow
+                Action: ['s3:GetObject', 's3:PutObject']
+                Resource:
+                  - arn:aws:s3:::abuelito-eks-tfstate-455982475279-us-east-1/abuelito/academic/terraform.tfstate
+                  - arn:aws:s3:::abuelito-eks-tfstate-455982475279-us-east-1/abuelito/academic/terraform.tfstate.tflock
+              - Effect: Allow
+                Action: s3:DeleteObject
+                Resource: arn:aws:s3:::abuelito-eks-tfstate-455982475279-us-east-1/abuelito/academic/terraform.tfstate.tflock
+              - Effect: Allow
+                Action: ['iam:CreateRole', 'iam:PutRolePermissionsBoundary']
+                Resource: arn:aws:iam::455982475279:role/abuelito-academic-ec2
+                Condition:
+                  ArnEquals:
+                    iam:PermissionsBoundary: !Ref Limit
+              - Effect: Allow
+                Action: ['iam:GetRole', 'iam:GetRolePolicy', 'iam:ListRolePolicies', 'iam:ListAttachedRolePolicies', 'iam:ListInstanceProfilesForRole', 'iam:DeleteRole', 'iam:DeleteRolePolicy', 'iam:TagRole', 'iam:UntagRole', 'iam:DetachRolePolicy', 'iam:CreateInstanceProfile', 'iam:DeleteInstanceProfile', 'iam:GetInstanceProfile', 'iam:TagInstanceProfile', 'iam:UntagInstanceProfile', 'iam:AddRoleToInstanceProfile', 'iam:RemoveRoleFromInstanceProfile']
+                Resource:
+                  - arn:aws:iam::455982475279:instance-profile/abuelito-academic-ec2
+                  - arn:aws:iam::455982475279:role/abuelito-academic-ec2
+              - Effect: Allow
+                Action: ['iam:PutRolePolicy', 'iam:AttachRolePolicy', 'iam:PassRole']
+                Resource: arn:aws:iam::455982475279:role/abuelito-academic-ec2
+                Condition:
+                  ArnEquals:
+                    iam:PermissionsBoundary: !Ref Limit
+              - Effect: Allow
+                Action: ['ec2:Describe*', 'rds:Describe*', 'rds:ListTagsForResource', 'ssm:DescribeInstanceInformation', 'ssm:GetCommandInvocation', 'ecr:GetAuthorizationToken', 'kms:DescribeKey', 'secretsmanager:GetRandomPassword']
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: arn:aws:ssm:us-east-1::parameter/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource: arn:aws:ssm:us-east-1::document/AWS-RunShellScript
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource: arn:aws:ec2:us-east-1:455982475279:instance/*
+                Condition:
+                  StringEquals:
+                    ssm:resourceTag/Project: abuelito-academic
+              - Effect: Allow
+                Action: ['ecr:Describe*', 'ecr:Get*', 'ecr:List*', 'ecr:BatchCheckLayerAvailability', 'ecr:BatchGetImage', 'ecr:InitiateLayerUpload', 'ecr:UploadLayerPart', 'ecr:CompleteLayerUpload', 'ecr:PutImage', 'ecr:PutLifecyclePolicy']
+                Resource: arn:aws:ecr:us-east-1:455982475279:repository/abuelito-academic-web
+              - Effect: Allow
+                Action: ['rds:CreateDBInstance', 'rds:ModifyDBInstance', 'rds:DeleteDBInstance', 'rds:RestoreDBInstanceFromDBSnapshot', 'rds:CreateDBSnapshot', 'rds:CreateDBSubnetGroup', 'rds:ModifyDBSubnetGroup', 'rds:DeleteDBSubnetGroup', 'rds:AddTagsToResource', 'rds:RemoveTagsFromResource']
+                Resource:
+                  - arn:aws:rds:us-east-1:455982475279:db:abuelito-academic-db
+                  - arn:aws:rds:us-east-1:455982475279:subgrp:abuelito-academic-db
+                  - arn:aws:rds:us-east-1:455982475279:snapshot:abuelito-academic-final-*
+                  - arn:aws:rds:us-east-1:455982475279:pg:default.postgres16
+                  - arn:aws:rds:us-east-1:455982475279:og:default:postgres-16
+              - Effect: Allow
+                Action: ['secretsmanager:CreateSecret', 'secretsmanager:TagResource', 'secretsmanager:DescribeSecret']
+                Resource:
+                  - arn:aws:secretsmanager:us-east-1:455982475279:secret:rds!db-*
+                  - arn:aws:secretsmanager:us-east-1:455982475279:secret:abuelito/academic/database-??????
+              - Effect: Allow
+                Action: secretsmanager:DescribeSecret
+                Resource: arn:aws:secretsmanager:us-east-1:455982475279:secret:abuelito/academic/mercadopago-??????
+              - Effect: Allow
+                Action: ['secretsmanager:GetResourcePolicy', 'secretsmanager:DeleteSecret', 'secretsmanager:UntagResource']
+                Resource: arn:aws:secretsmanager:us-east-1:455982475279:secret:abuelito/academic/database-??????
+              - Effect: Allow
+                Action: ['ec2:RunInstances', 'ec2:CreateVpc', 'ec2:ModifyVpcAttribute', 'ec2:CreateSubnet', 'ec2:ModifySubnetAttribute', 'ec2:CreateInternetGateway', 'ec2:AttachInternetGateway', 'ec2:CreateRouteTable', 'ec2:AssociateRouteTable', 'ec2:CreateRoute', 'ec2:CreateSecurityGroup', 'ec2:AuthorizeSecurityGroupIngress', 'ec2:AuthorizeSecurityGroupEgress', 'ec2:RevokeSecurityGroupEgress', 'ec2:AllocateAddress', 'ec2:AssociateAddress', 'ec2:CreateTags', 'ec2:DisassociateRouteTable', 'ec2:DisassociateAddress', 'ec2:DetachInternetGateway', 'ec2:DeleteRoute', 'ec2:RevokeSecurityGroupIngress']
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Effect: Allow
+                Action: ['ec2:TerminateInstances', 'ec2:DeleteVpc', 'ec2:DeleteSubnet', 'ec2:DeleteInternetGateway', 'ec2:DeleteRouteTable', 'ec2:DeleteSecurityGroup', 'ec2:ReleaseAddress']
+                Resource: arn:aws:ec2:us-east-1:455982475279:*
+                Condition:
+                  StringEquals:
+                    ec2:ResourceTag/Project: abuelito-academic

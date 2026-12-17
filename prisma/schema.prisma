@@ -16,6 +16,18 @@ model Producto {
   imgproducto String?
 }
 
+enum EstadoPago {
+  PENDIENTE
+  PROCESANDO
+  REQUIERE_ACCION
+  PAGADO
+  RECHAZADO
+  CANCELADO
+  REEMBOLSO_PARCIAL
+  REEMBOLSADO
+  CONTRACARGO
+}
+
 model Pedido {
   id          Int          @id @default(autoincrement())
   nombre      String
@@ -23,6 +35,8 @@ model Pedido {
   direccion   String
   comentarios String?
   total       Int
+  estadoPago  EstadoPago?
+  mpOrderId   String?      @unique
   createdAt   DateTime     @default(now())
   items       PedidoItem[]
 }

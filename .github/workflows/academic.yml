@@ -1,0 +1,70 @@
+name: Abuelito académico AWS
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        description: Operación sobre la tienda con pagos reales
+        options: [plan, plan-destroy, crear, destruir]
+        required: true
+      confirmation:
+        type: string
+        description: Para ejecutar escribe CREAR ABUELITO o DESTRUIR ABUELITO
+        default: ''
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: lifecycle-dev
+  cancel-in-progress: false
+jobs:
+  academic:
+    if: github.repository == 'angellujanaldaba-cyber/Abuelito_Abuelito' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: academic
+    env:
+      AWS_REGION: us-east-1
+      TF_IN_AUTOMATION: 'true'
+      TF_INPUT: 'false'
+      OP: ${{ inputs.operation }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: '1.16.0'
+          terraform_wrapper: false
+      - name: Validar operación y configuración
+        env:
+          CONFIRM: ${{ inputs.confirmation }}
+        run: |
+          case "$OP" in
+            crear) test "$CONFIRM" = 'CREAR ABUELITO' ;;
+            destruir) test "$CONFIRM" = 'DESTRUIR ABUELITO' ;;
+            plan|plan-destroy) ;;
+            *) exit 1 ;;
+          esac
+          python3 -m unittest discover -s deploy/academic
+          terraform -chdir=deploy/academic fmt -check
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: arn:aws:iam::455982475279:role/abuelito-academic-ci
+          aws-region: us-east-1
+          allowed-account-ids: '455982475279'
+          role-duration-seconds: 7200
+      - name: Inicializar estado académico
+        run: |
+          terraform -chdir=deploy/academic init -lockfile=readonly
+          terraform -chdir=deploy/academic validate
+      - if: inputs.operation == 'crear'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+      - if: inputs.operation == 'crear'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Gestionar infraestructura académica
+        working-directory: deploy/academic
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+        run: python3 lifecycle.py

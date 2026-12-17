@@ -28,7 +28,7 @@ function PedidoContent() {
       )}
 
       <div className="flex gap-4">
-        {id && (
+        {process.env.NODE_ENV !== "production" && id && (
           <Link
             href={`/pedido/${id}`}
             className="bg-emerald-600 text-white px-6 py-3 rounded-full font-semibold hover:bg-emerald-700 transition"

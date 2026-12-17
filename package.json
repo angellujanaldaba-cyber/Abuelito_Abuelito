@@ -14,6 +14,7 @@
     "@aws-sdk/client-sns": "^3.1039.0",
     "@prisma/client": "^6.19.0",
     "lucide-react": "^0.554.0",
+    "mercadopago": "3.7.0",
     "next": "16.0.3",
     "react": "19.2.0",
     "react-dom": "19.2.0",

@@ -9,6 +9,7 @@ export default async function PedidoDetallePage({
   params: Promise<{ id: string }>;
 }) {
   // ⬇️ FIX: Next.js 15/16 entrega params como PROMESA
+  if (process.env.NODE_ENV === "production") return notFound();
   const { id } = await params;
   const numericId = Number(id);
 
@@ -29,6 +30,22 @@ export default async function PedidoDetallePage({
       <h1 className="text-4xl font-bold text-emerald-700 mb-6">
         Pedido #{pedido.id}
       </h1>
+
+      {pedido.estadoPago && (
+        <p className="mb-6 rounded-xl border p-4 font-semibold">
+          {pedido.mpOrderId?.startsWith("ORDTST") ? "Pago de prueba" : "Pago"}: {{
+            PENDIENTE: "pendiente de confirmación",
+            PROCESANDO: "en proceso de revisión",
+            REQUIERE_ACCION: "requiere completar una acción",
+            PAGADO: "confirmado",
+            RECHAZADO: "rechazado",
+            CANCELADO: "cancelado o vencido",
+            REEMBOLSO_PARCIAL: "con reembolso parcial",
+            REEMBOLSADO: "reembolsado",
+            CONTRACARGO: "en disputa",
+          }[pedido.estadoPago] ?? "estado por confirmar"}
+        </p>
+      )}
 
       <section className="bg-white p-6 rounded-lg shadow mb-10">
         <h2 className="text-2xl font-bold mb-4">Datos del cliente</h2>

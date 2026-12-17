@@ -92,7 +92,10 @@ resource "aws_instance" "app" {
   vpc_security_group_ids      = [aws_security_group.app.id]
   iam_instance_profile        = aws_iam_instance_profile.app.name
   associate_public_ip_address = true
-  user_data_replace_on_change = true
+  lifecycle {
+    # El bootstrap solo se ejecuta al crear la instancia.
+    ignore_changes = [user_data]
+  }
   user_data = templatefile("${path.module}/bootstrap.sh.tftpl", {
     app_domain          = var.app_domain
     aws_region          = "us-east-1"

@@ -41,7 +41,7 @@ def main():
     if args.admin_cidr:
         network = ipaddress.ip_network(args.admin_cidr)
         if network.version != 4 or network.prefixlen < 24: raise SystemExit('CIDR debe ser IPv4 /24 o mas restrictivo')
-    for env in ['dev-plan', 'dev-build', 'dev-infrastructure', 'dev-deploy', 'dev-dns']:
+    for env in ['dev-plan', 'dev-build', 'dev-infrastructure', 'dev-deploy', 'dev-dns', 'dev-ecs']:
         current = api(BASE + '/environments/' + env, missing=True) or {}
         rules = current.get('protection_rules', [])
         review = next((r for r in rules if r['type'] == 'required_reviewers'), {})
@@ -50,10 +50,10 @@ def main():
             reviewers = [{'type': 'User', 'id': caller['id']}]
         timer = next((r.get('wait_timer', 0) for r in rules if r['type'] == 'wait_timer'), 0)
         api(BASE + '/environments/' + env, 'PUT', {
-            'reviewers': reviewers, 'prevent_self_review': review.get('prevent_self_review', False),
+            'can_admins_bypass': False, 'reviewers': reviewers, 'prevent_self_review': review.get('prevent_self_review', False),
             'wait_timer': timer, 'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True}})
         policies = api(BASE + '/environments/' + env + '/deployment-branch-policies')['branch_policies']
-        if any(p['name'] != 'main' for p in policies):
+        if any(p.get('type', 'branch') != 'branch' or p['name'] != 'main' for p in policies):
             raise SystemExit('Revisar las reglas existentes: ' + env + ' permite otra rama')
         if not policies:
             api(BASE + '/environments/' + env + '/deployment-branch-policies', 'POST', {'name': 'main', 'type': 'branch'})
@@ -67,7 +67,7 @@ def main():
     role = 'arn:aws:iam::455982475279:role/abuelito-ci-'
     shared = {'TF_STATE_BUCKET': bucket, 'ADMIN_CIDRS_JSON': networks,
               'ADMIN_PRINCIPAL_ARN': 'arn:aws:iam::455982475279:user/abuelito-dev',
-              'ACM_CERTIFICATE_ARN': 'arn:aws:acm:us-east-1:455982475279:certificate/be017180-4466-4df4-8c71-c531169ccddd'}
+              'ACM_CERTIFICATE_ARN': 'arn:aws:acm:us-east-1:455982475279:certificate/552e84af-4d44-4367-8424-3eb8c9934557'}
     for env in ['dev-plan', 'dev-infrastructure']:
         for name, value in shared.items(): set_variable(env, name, value)
     set_variable('dev-plan', 'AWS_PLAN_ROLE_ARN', role + 'plan')

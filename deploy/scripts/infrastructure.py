@@ -32,7 +32,7 @@ def main():
     if operation not in ("plan", "plan-destroy", "apply-plan"):
         raise SystemExit("Operacion invalida")
     bucket = required("TF_STATE_BUCKET")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket):
+    if bucket != "abuelito-eks-tfstate-455982475279-us-east-1":
         raise SystemExit("Bucket invalido")
     commit = required("GITHUB_SHA")
     run_id = required("GITHUB_RUN_ID")
@@ -50,7 +50,10 @@ def main():
         if network.version != 4 or network.prefixlen < 24:
             raise SystemExit("CIDR administrativo demasiado amplio")
     required("TF_VAR_admin_principal_arn")
-    required("TF_VAR_acm_certificate_arn")
+    if os.environ.get("AWS_REGION") != "us-east-1":
+        raise SystemExit("Region inesperada")
+    if required("TF_VAR_acm_certificate_arn") != "arn:aws:acm:us-east-1:455982475279:certificate/552e84af-4d44-4367-8424-3eb8c9934557":
+        raise SystemExit("Actualizar ACM_CERTIFICATE_ARN en dev-plan y dev-infrastructure")
     if not os.environ.get("TF_VAR_ci_deploy_role_arn"):
         os.environ.pop("TF_VAR_ci_deploy_role_arn", None)
     if os.environ.get("TF_WORKSPACE", "default") not in ("", "default"):

@@ -47,3 +47,15 @@ jobs:
       - run: bash -n deploy/runner/bootstrap.sh deploy/runner/register.sh deploy/codebuild/run.sh
       - run: python3 -m py_compile deploy/scripts/*.py deploy/codebuild/fetch_bundle.py
       - run: python3 -m unittest discover -s deploy/scripts -p 'test_*.py'
+  validate-ecs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: pip install -r deploy/ecs/requirements.txt
+      - run: python3 -m unittest discover -s deploy/ecs
+      - run: bash -n deploy/ecs/control.sh && sh -n deploy/ecs/init.sh

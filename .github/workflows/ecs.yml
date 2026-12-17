@@ -1,0 +1,150 @@
+name: Abuelito ECS Fargate (CDK)
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        required: true
+        options: [plan, plan-destroy, crear, destruir]
+      confirmation:
+        type: string
+        description: CREAR ECS o DESTRUIR ECS
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: lifecycle-dev
+  cancel-in-progress: false
+env:
+  OP: ${{ inputs.operation }}
+  AWS_REGION: us-east-1
+jobs:
+  inspect:
+    if: github.repository == 'angellujanaldaba-cyber/Abuelito_Abuelito' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: dev-ecs
+    timeout-minutes: 105
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      alb: ${{ steps.read.outputs.alb }}
+      stack_id: ${{ steps.read.outputs.stack_id }}
+      checksum: ${{ steps.read.outputs.checksum }}
+    steps:
+      - env:
+          CONFIRM: ${{ inputs.confirmation }}
+        run: |
+          case "$OP" in
+            crear) test "$CONFIRM" = 'CREAR ECS' ;;
+            destruir) test "$CONFIRM" = 'DESTRUIR ECS' ;;
+            plan|plan-destroy) ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: arn:aws:iam::455982475279:role/abuelito-ecs-ci
+          role-duration-seconds: 7200
+          aws-region: us-east-1
+      - id: read
+        run: bash deploy/ecs/control.sh inspect
+  dns_guard:
+    needs: inspect
+    if: inputs.operation == 'crear' || inputs.operation == 'destruir'
+    runs-on: ubuntu-24.04
+    environment: dev-dns
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+          EXPECTED_ALB: ${{ needs.inspect.outputs.alb }}
+        run: |
+          if [[ "$OP" == crear ]]; then
+            python3 deploy/scripts/cloudflare_dns.py check --engine ecs
+          elif [[ -n "$EXPECTED_ALB" ]]; then
+            python3 deploy/scripts/cloudflare_dns.py remove --engine ecs
+          fi
+  prepare:
+    needs: [inspect, dns_guard]
+    if: >-
+      !cancelled() && needs.inspect.result == 'success' &&
+      (inputs.operation == 'plan' || (inputs.operation == 'crear' && needs.dns_guard.result == 'success'))
+    runs-on: ubuntu-24.04
+    environment: dev-ecs
+    timeout-minutes: 105
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      changeset: ${{ steps.change.outputs.changeset }}
+      kind: ${{ steps.change.outputs.kind }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: pip install -r deploy/ecs/requirements.txt
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+        if: inputs.operation == 'crear'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        if: inputs.operation == 'crear'
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: arn:aws:iam::455982475279:role/abuelito-ecs-ci
+          role-duration-seconds: 7200
+          aws-region: us-east-1
+      - id: change
+        run: bash deploy/ecs/control.sh prepare
+  execute:
+    needs: [inspect, dns_guard, prepare]
+    if: >-
+      !cancelled() && needs.inspect.result == 'success' && needs.dns_guard.result == 'success' &&
+      (inputs.operation == 'destruir' || (inputs.operation == 'crear' && needs.prepare.result == 'success'))
+    runs-on: ubuntu-24.04
+    environment: dev-ecs
+    timeout-minutes: 105
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      alb: ${{ steps.apply.outputs.alb }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: arn:aws:iam::455982475279:role/abuelito-ecs-ci
+          role-duration-seconds: 7200
+          aws-region: us-east-1
+      - id: apply
+        env:
+          CHANGESET: ${{ needs.prepare.outputs.changeset }}
+          KIND: ${{ needs.prepare.outputs.kind }}
+          CHECKSUM: ${{ needs.inspect.outputs.checksum }}
+          STACK_ID: ${{ needs.inspect.outputs.stack_id }}
+        run: bash deploy/ecs/control.sh execute
+  publish:
+    needs: execute
+    if: inputs.operation == 'crear'
+    runs-on: ubuntu-24.04
+    environment: dev-dns
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+          ALB: ${{ needs.execute.outputs.alb }}
+        run: |
+          jq -n '{alb_dns_name:env.ALB,source_commit:env.GITHUB_SHA,run_id:env.GITHUB_RUN_ID,deployment_status:"ready",alb_targets:"healthy"}' > "$RUNNER_TEMP/result"
+          python3 deploy/scripts/cloudflare_dns.py publish --engine ecs --result "$RUNNER_TEMP/result"

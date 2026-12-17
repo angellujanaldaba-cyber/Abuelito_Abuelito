@@ -1,0 +1,32 @@
+name: Abuelito EKS (Terraform)
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        required: true
+        options: [plan, plan-destroy, crear, destruir]
+      confirmation:
+        description: DEPLOY dev para crear o DESTROY dev para destruir
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+jobs:
+  preview:
+    if: inputs.operation == 'plan' || inputs.operation == 'plan-destroy'
+    uses: ./.github/workflows/infrastructure.yml
+    with:
+      operation: ${{ inputs.operation }}
+  create:
+    if: inputs.operation == 'crear'
+    uses: ./.github/workflows/deploy-all.yml
+    with:
+      confirmation: ${{ inputs.confirmation }}
+  destroy:
+    if: inputs.operation == 'destruir'
+    uses: ./.github/workflows/destroy-all.yml
+    with:
+      confirmation: ${{ inputs.confirmation }}

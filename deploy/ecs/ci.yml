@@ -1,0 +1,183 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: ECR persistente y acceso OIDC de ECS dev. No crea la aplicacion.
+Resources:
+  Images:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: abuelito-ecs-dev
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: {ScanOnPush: true}
+  Pipeline:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: abuelito-ecs-ci
+      MaxSessionDuration: 7200
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: arn:aws:iam::455982475279:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:angellujanaldaba-cyber/Abuelito_Abuelito:environment:dev-ecs
+      Policies:
+        - PolicyName: ecs-dev
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:InitiateLayerUpload, ecr:UploadLayerPart, ecr:CompleteLayerUpload, ecr:PutImage, ecr:DescribeImages, ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
+                Resource: !GetAtt Images.Arn
+              - Effect: Allow
+                Action: [cloudformation:DescribeStacks, cloudformation:ListStackResources, cloudformation:GetTemplate, cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet, cloudformation:DeleteChangeSet, cloudformation:DeleteStack, cloudformation:DescribeStackEvents]
+                Resource: arn:aws:cloudformation:us-east-1:455982475279:stack/Abuelito-ecs-dev/*
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt Execution.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+              - Effect: Allow
+                Action: acm:DescribeCertificate
+                Resource: arn:aws:acm:us-east-1:455982475279:certificate/552e84af-4d44-4367-8424-3eb8c9934557
+  AppRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: abuelito-ecs-dev-app
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+  PullRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: abuelito-ecs-dev-pull
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: fetch
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
+                Resource: !GetAtt Images.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: arn:aws:logs:us-east-1:455982475279:log-group:Abuelito-ecs-dev-*:*
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: arn:aws:secretsmanager:us-east-1:455982475279:secret:abuelito/ecs-dev/*
+  Execution:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: abuelito-ecs-dev-cfn
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudformation.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: provision
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: [!GetAtt AppRole.Arn, !GetAtt PullRole.Arn]
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
+              - Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: arn:aws:iam::455982475279:role/aws-service-role/*
+                Condition:
+                  StringEquals:
+                    iam:AWSServiceName: [ecs.amazonaws.com, elasticloadbalancing.amazonaws.com, rds.amazonaws.com]
+              - Effect: Allow
+                Action: [secretsmanager:CreateSecret, secretsmanager:DescribeSecret, secretsmanager:GetSecretValue, secretsmanager:PutSecretValue, secretsmanager:UpdateSecret, secretsmanager:DeleteSecret, secretsmanager:TagResource, secretsmanager:UntagResource]
+                Resource: arn:aws:secretsmanager:us-east-1:455982475279:secret:abuelito/ecs-dev/*
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:DeleteLogGroup, logs:PutRetentionPolicy, logs:TagResource, logs:UntagResource, logs:ListTagsForResource]
+                Resource: arn:aws:logs:us-east-1:455982475279:log-group:Abuelito-ecs-dev-*
+              - Effect: Allow
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+                Resource: '*'
+                Action:
+                  - secretsmanager:GetRandomPassword
+                  - logs:DescribeLogGroups
+                  - ec2:Describe*
+                  - ec2:CreateTags
+                  - ec2:DeleteTags
+                  - ec2:CreateVpc
+                  - ec2:DeleteVpc
+                  - ec2:ModifyVpcAttribute
+                  - ec2:CreateSubnet
+                  - ec2:ModifySubnetAttribute
+                  - ec2:DeleteSubnet
+                  - ec2:CreateInternetGateway
+                  - ec2:AttachInternetGateway
+                  - ec2:DetachInternetGateway
+                  - ec2:DeleteInternetGateway
+                  - ec2:CreateRoute*
+                  - ec2:DeleteRoute*
+                  - ec2:AssociateRouteTable
+                  - ec2:DisassociateRouteTable
+                  - ec2:ReplaceRoute*
+                  - ec2:CreateSecurityGroup
+                  - ec2:DeleteSecurityGroup
+                  - ec2:AuthorizeSecurityGroup*
+                  - ec2:RevokeSecurityGroup*
+                  - elasticloadbalancing:Describe*
+                  - elasticloadbalancing:CreateLoadBalancer
+                  - elasticloadbalancing:CreateListener
+                  - elasticloadbalancing:CreateTargetGroup
+                  - elasticloadbalancing:Modify*
+                  - elasticloadbalancing:SetSubnets
+                  - elasticloadbalancing:SetSecurityGroups
+                  - elasticloadbalancing:AddTags
+                  - elasticloadbalancing:RemoveTags
+                  - elasticloadbalancing:DeleteLoadBalancer
+                  - elasticloadbalancing:DeleteListener
+                  - elasticloadbalancing:DeleteTargetGroup
+                  - ecs:Describe*
+                  - ecs:List*
+                  - ecs:CreateCluster
+                  - ecs:DeleteCluster
+                  - ecs:CreateService
+                  - ecs:DeleteService
+                  - ecs:UpdateService
+                  - ecs:RegisterTaskDefinition
+                  - ecs:DeregisterTaskDefinition
+                  - ecs:TagResource
+                  - ecs:UntagResource
+                  - rds:Describe*
+                  - rds:ListTagsForResource
+              - Effect: Allow
+                Action: [rds:CreateDBInstance, rds:ModifyDBInstance, rds:DeleteDBInstance, rds:CreateDBSubnetGroup, rds:ModifyDBSubnetGroup, rds:DeleteDBSubnetGroup, rds:CreateDBSnapshot, rds:AddTagsToResource, rds:RemoveTagsFromResource]
+                Resource:
+                  - arn:aws:rds:us-east-1:455982475279:db:abuelito-ecs-dev*
+                  - arn:aws:rds:us-east-1:455982475279:subgrp:abuelito-ecs-dev*
+                  - arn:aws:rds:us-east-1:455982475279:snapshot:*
+                  - arn:aws:rds:us-east-1:455982475279:pg:default.postgres16
+                  - arn:aws:rds:us-east-1:455982475279:og:default:postgres-16

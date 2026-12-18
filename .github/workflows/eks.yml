@@ -14,19 +14,110 @@ permissions:
   contents: read
   actions: read
   id-token: write
+concurrency:
+  group: lifecycle-dev
+  cancel-in-progress: false
 jobs:
-  preview:
-    if: inputs.operation == 'plan' || inputs.operation == 'plan-destroy'
+  preflight:
+    if: github.repository == 'angellujanaldaba-cyber/Abuelito_Abuelito' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - env:
+          OP: ${{ inputs.operation }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          DNS_READY: ${{ vars.DNS_AUTOMATION_READY }}
+        run: |
+          case "$OP" in
+            crear)
+              test "$CONFIRMATION" = 'DEPLOY dev'
+              test "$DNS_READY" = true || { echo 'Revisar dev-dns'; exit 1; }
+              ;;
+            destruir) test "$CONFIRMATION" = 'DESTROY dev' ;;
+            plan|plan-destroy) ;;
+            *) exit 1 ;;
+          esac
+  validate:
+    needs: preflight
+    if: inputs.operation == 'crear'
+    uses: ./.github/workflows/ci.yml
+  plan:
+    needs: [preflight, validate]
+    if: >-
+      !cancelled() && needs.preflight.result == 'success' &&
+      (inputs.operation != 'crear' || needs.validate.result == 'success')
     uses: ./.github/workflows/infrastructure.yml
     with:
-      operation: ${{ inputs.operation }}
-  create:
+      operation: ${{ (inputs.operation == 'destruir' || inputs.operation == 'plan-destroy') && 'plan-destroy' || 'plan' }}
+  dns_check:
+    needs: plan
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (inputs.operation == 'crear' || inputs.operation == 'destruir')
+    runs-on: ubuntu-24.04
+    environment: dev-dns
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - env:
+          OP: ${{ inputs.operation }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+          EXPECTED_ALB: ${{ needs.plan.outputs.alb_dns }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Falta CLOUDFLARE_API_TOKEN en dev-dns'; exit 1; }
+          if [[ "$OP" == crear ]]; then
+            python3 deploy/scripts/cloudflare_dns.py check
+          elif [[ -n "$EXPECTED_ALB" ]]; then
+            python3 deploy/scripts/cloudflare_dns.py remove
+          fi
+  apply:
+    needs: [plan, dns_check]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.dns_check.result == 'success' &&
+      (inputs.operation == 'crear' || inputs.operation == 'destruir')
+    uses: ./.github/workflows/infrastructure.yml
+    with:
+      operation: apply-plan
+      plan_run_id: ${{ github.run_id }}
+      confirmation: APPLY ${{ github.run_id }}
+      expected_plan_type: ${{ inputs.operation == 'destruir' && 'plan-destroy' || 'plan' }}
+  images:
     if: inputs.operation == 'crear'
-    uses: ./.github/workflows/deploy-all.yml
+    needs: apply
+    uses: ./.github/workflows/build-images.yml
     with:
-      confirmation: ${{ inputs.confirmation }}
-  destroy:
-    if: inputs.operation == 'destruir'
-    uses: ./.github/workflows/destroy-all.yml
+      source_sha: ${{ github.sha }}
+  database:
+    needs: images
+    uses: ./.github/workflows/private-execution.yml
     with:
-      confirmation: ${{ inputs.confirmation }}
+      stage: bootstrap
+  deploy:
+    needs: database
+    uses: ./.github/workflows/private-execution.yml
+    with:
+      stage: deploy
+  dns:
+    needs: deploy
+    if: inputs.operation == 'crear'
+    runs-on: ubuntu-24.04
+    environment: dev-dns
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: deploy-result
+          path: ${{ runner.temp }}/deployment
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+        run: python3 deploy/scripts/cloudflare_dns.py publish --result "$RUNNER_TEMP/deployment/deploy-result.json"
